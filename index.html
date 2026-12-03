@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Map & Geolocation App — Search</title>
+    <!-- Подключаем Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* Шапка приложения */
+        .header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 60px;
+            background-color: #d4931a;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 16px;
+            z-index: 10;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            color: white;
+        }
+
+        .header h1 {
+            font-size: 18px;
+            font-weight: 500;
+        }
+
+        /* Нижняя карточка (Bottom Sheet) */
+        .bottom-sheet {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: white;
+            border-top-left-radius: 20px;
+            border-top-right-radius: 20px;
+            padding: 20px;
+            z-index: 10;
+            box-shadow: 0 -4px 15px rgba(0,0,0,0.15);
+            max-height: 45vh;
+            overflow-y: auto;
+        }
+
+        .sheet-handle {
+            width: 40px;
+            height: 4px;
+            background-color: #ccc;
+            border-radius: 2px;
+            margin: 0 auto 15px auto;
+        }
+
+        .search-box {
+            display: flex;
+            align-items: center;
+            background: #f5f5f5;
+            border-radius: 12px;
+            padding: 10px 14px;
+            margin-bottom: 15px;
+            border: 1px solid #e0e0e0;
+        }
+
+        .search-box input {
+            border: none;
+            background: none;
+            outline: none;
+            margin-left: 10px;
+            font-size: 15px;
+            width: 100%;
+            color: #333;
+        }
+
+        .search-btn {
+            background: #d4931a;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 6px 12px;
+            font-size: 13px;
+            cursor: pointer;
+            margin-left: 8px;
+        }
+
+        .places-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .place-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 8px;
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 14px;
+            color: #333;
+            cursor: pointer;
+            border-radius: 8px;
+            transition: background 0.15s;
+        }
+
+        .place-item:hover {
+            background-color: #fdf6e7;
+        }
+
+        .place-item:last-child {
+            border-bottom: none;
+        }
+
+        .place-sub {
+            font-size: 12px;
+            color: #888;
+            margin-top: 2px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Search Results</h1>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="bottom-sheet" id="bottomSheet">
+        <div class="sheet-handle"></div>
+        <div class="search-box">
+            <span>🔍</span>
+            <input type="text" id="searchQuery" placeholder="Введите страну или город..." value="Бишкек" onkeydown="if(event.key==='Enter') searchAddress()">
+            <button class="search-btn" onclick="searchAddress()">Найти</button>
+        </div>
+        <div class="places-title">Результаты поиска</div>
+        <div id="searchResultsList">
+            <div class="place-sub" style="padding: 10px;">Введите название страны или города для поиска...</div>
+        </div>
+    </div>
+
+    <!-- Подключаем Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Инициализация карты
+        const map = L.map('map', { zoomControl: false }).setView([42.8746, 74.5698], 11);
+
+        // Тайлы Esri World Street Map
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+            attribution: 'Tiles &copy; Esri'
+        }).addTo(map);
+
+        let activeMarker = L.marker([42.8746, 74.5698]).addTo(map)
+            .bindPopup('<b>Бишкек</b><br>Кыргызстан')
+            .openPopup();
+
+        let routeLine = null;
+
+        // Перелет к выбранному месту + построение линии маршрута
+        function goToPlace(lat, lon, name, address, zoomLevel = 11) {
+            const currentPos = activeMarker.getLatLng();
+
+            if (routeLine) {
+                map.removeLayer(routeLine);
+            }
+
+            routeLine = L.polyline([currentPos, [lat, lon]], {
+                color: '#d4931a',
+                weight: 4
+            }).addTo(map);
+
+            activeMarker.setLatLng([lat, lon]);
+            activeMarker.bindPopup(`<b>${name}</b><br>${address}`).openPopup();
+            map.flyTo([lat, lon], zoomLevel);
+        }
+
+        // Живой поиск ТОЛЬКО стран и городов через Nominatim API
+      async function searchAddress() {
+    const query = document.getElementById('searchQuery').value.trim();
+    const resultsContainer = document.getElementById('searchResultsList');
+    if (!query) return;
+
+    resultsContainer.innerHTML = `<div class="place-item">Поиск "${query}"...</div>`;
+
+    try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language=ru&limit=15&q=${encodeURIComponent(query)}`;
+        const response = await fetch(url);
+        const data = await response.json();
+
+        // Оставляем страны, города и административные границы
+        let filtered = data.filter(item =>
+            ['country', 'city', 'town', 'state', 'administrative'].includes(item.addresstype) ||
+            ['country', 'city', 'town', 'administrative'].includes(item.type)
+        );
+
+        // Если фильтр всё отсек, но API что-то нашёл — показываем первые 5 результатов
+        if (filtered.length === 0 && data.length > 0) {
+            filtered = data.slice(0, 5);
+        }
+
+        if (filtered.length === 0) {
+            resultsContainer.innerHTML = `<div class="place-item">Страны или города по этому запросу не найдены</div>`;
+            return;
+        }
+
+        resultsContainer.innerHTML = filtered.map(item => {
+            const shortName = item.display_name.split(',')[0];
+            const subAddress = item.display_name.split(',').slice(1, 3).join(',') || 'Страна / Регион';
+            const isCountry = item.addresstype === 'country' || item.type === 'country' || item.type === 'administrative';
+            const zoomLevel = isCountry ? 5 : 11;
+
+            return `
+                <div class="place-item" onclick="goToPlace(${item.lat}, ${item.lon}, '${shortName.replace(/'/g, "")}', '${subAddress.replace(/'/g, "")}', ${zoomLevel})">
+                    <div>
+                        <div>🌍 <b>${shortName}</b></div>
+                        <div class="place-sub">${subAddress}</div>
+                    </div>
+                    <span style="color:#d4931a; font-size:12px; font-weight:600;">${isCountry ? 'Страна' : 'Город'}</span>
+                </div>
+            `;
+        }).join('');
+
+        // Сразу перелетаем к первому найденному результату
+        const first = filtered[0];
+        const firstZoom = (first.addresstype === 'country' || first.type === 'country' || first.type === 'administrative') ? 5 : 11;
+        goToPlace(first.lat, first.lon, first.display_name.split(',')[0], first.display_name, firstZoom);
+    } catch (error) {
+        resultsContainer.innerHTML = `<div class="place-item">Ошибка соединения с API поиска</div>`;
+    }
+}
+
+        // Автоматически запускаем поиск при старте для дефолтного слова
+        searchAddress();
+    </script>
+</body>
+</html>
